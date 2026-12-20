@@ -1,283 +1,132 @@
-# gitlab-code-search-py
+<div align="center">
+  <h1>GitLab Code Search</h1>
+  <p>按关键字检索你有权访问的 GitLab 项目，把代码或提交消息命中导出成 Excel、CSV 或 JSON。</p>
+  <p><a href="https://github.com/nukewarrior/gitlab-code-search-py/releases/latest">下载可执行文件</a> · <a href="#quick-start">快速开始</a> · <a href="#search-options">搜索选项</a> · <a href="#web-ui">Web 界面与 Docker</a></p>
+</div>
 
-一个基于 Python 的 GitLab 代码检索工具：
+默认只搜目标项目的默认分支。需要时也能跨项目、跨分支检索。偶尔查一次用命令行；想在浏览器里提交任务、下载结果，再启动 `serve`。
 
-- 支持按关键字搜索
-- 支持搜索全部项目或单个项目
-- 支持单分支或全部分支搜索
-- 支持并发检索（默认 `--workers 8`）
-- 支持并发进度条（默认显示）
-- 自动导出 Excel 结果
-- 支持 `serve` 后台模式和本地 WebUI
+<a name="quick-start"></a>
 
-## 功能特性
+## 快速开始
 
-- 多关键字搜索：`-w 'a,b' -w 'c'`
-- 单项目搜索：`-u` 直接传项目 URL
-- 全分支搜索：`--all-branches`
-- 并发检索：`--workers`（默认 8）
-- 进度条开关：`--no-progress`（关闭进度条）
-- 多格式导出：`--format`（xlsx/csv/json）
-- 结果导出：`YYYY_MM_DD_HH_MM.xlsx`
+从 [GitHub Releases](https://github.com/nukewarrior/gitlab-code-search-py/releases/latest) 下载与你的系统匹配的**可执行文件**，不用另外装 Python，也不用下载 Source code。
 
-## 环境要求
+| 系统 | 下载文件 |
+| --- | --- |
+| macOS（Apple Silicon） | `gcs-macos-arm64` |
+| macOS（Intel） | `gcs-macos-x86_64` |
+| Linux（x86_64） | `gcs-linux-x86_64` |
+| Windows（x86_64） | `gcs-windows-x86_64.exe` |
 
-- Python 3.9+
-- 建议使用虚拟环境（如 `.venv`）
+**先跑一个项目。** 需要一个能读取目标项目、设有到期时间的 GitLab 个人访问令牌（PAT）。优先用 [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/)，不用在一开始就给完整读写 API 权限。命令里的项目 URL 和关键字换成你自己的。
 
-## 安装
+macOS / Linux：在下载文件所在目录打开终端。下面以 Apple Silicon 为例，其他系统替换第一行文件名。
 
 ```bash
-.venv/bin/python -m pip install -e .
+GCS=./gcs-macos-arm64
+chmod +x "$GCS"
+"$GCS" --version
+printf 'GitLab PAT: '; read -r -s GITLAB_TOKEN; printf '\n'
+"$GCS" search -u 'https://gitlab.example.com/group/project' -t "$GITLAB_TOKEN" -w 'OrderService'
+unset GITLAB_TOKEN
 ```
 
-安装后命令入口为：
+<details>
+<summary>Windows PowerShell</summary>
 
-```bash
-.venv/bin/gcs
+同样在下载文件所在目录运行：
+
+```powershell
+$gcs = '.\gcs-windows-x86_64.exe'
+& $gcs --version
+$pat = Read-Host 'GitLab PAT' -AsSecureString
+$token = [System.Net.NetworkCredential]::new('', $pat).Password
+& $gcs search -u 'https://gitlab.example.com/group/project' -t $token -w 'OrderService'
+Remove-Variable token, pat
 ```
 
-查看版本：
+</details>
+
+有命中时，默认在**当前终端目录**生成 `YYYY_MM_DD_HH_MM.xlsx`。打开 Excel 就能看到关键字、分支、项目、文件、代码链接和命中内容。`--version` 打印程序内版本，它可能与 GitHub Release 标签不同。
+
+<a name="search-options"></a>
+
+## 按需要扩大搜索范围
+
+在上面的 `search` 命令中替换或追加参数：
+
+| 想做什么 | 参数 |
+| --- | --- |
+| 搜已获授权、PAT 可见的所有项目 | 把 `-u` 改成 GitLab 根地址，例如 `https://gitlab.example.com` |
+| 搜指定分支 | `-b develop` |
+| 搜全部分支 | `--all-branches`，会忽略 `-b` |
+| 搜多个关键字 | `-w 'OrderService,InvoiceService'`，也可重复传 `-w` |
+| 搜提交消息 | `--target commit`；代码和提交消息一起搜用 `--target code,commit` |
+| 多种格式一起导出 | `--format xlsx,csv,json`，用相同时间戳命名 |
+| 调整并发或隐藏进度 | 默认为 8 个 worker，可用 `--workers 4` 调低，`--no-progress` 关闭进度条 |
+
+全分支和提交消息搜索可能明显更慢：提交消息需要按分支读取历史，再在本地匹配。包含提交消息命中的导出会增加结果类型和 commit 字段。没有命中时，先确认关键字、分支和项目 URL；如果 GitLab 返回 401/403，先检查令牌是否过期、授权范围和账号的项目访问权限。更多参数见 `search --help`。
+
+<a name="web-ui"></a>
+
+## Web 界面与 Docker
+
+<details>
+<summary>在本机运行 Web 界面</summary>
+
+仍用下载的可执行文件。以 macOS / Linux 为例，先按快速开始设置 `GCS`，再输入作为**本应用初始管理员**的账号 PAT：
 
 ```bash
-.venv/bin/gcs --version
-./dist/gcs --version
-```
-
-开始使用前，请先创建 GitLab Token：
-
-- [如何创建 GitLab Token](docs/gitlab-token.md)
-
-## 使用说明
-
-### 0) 启动本地 Web 服务
-
-```bash
-.venv/bin/gcs serve \
-  --workdir ./gcs_workspace \
-  --admin-token 'your_admin_pat' \
+printf 'GitLab PAT: '; read -r -s GITLAB_TOKEN; printf '\n'
+"$GCS" serve --workdir ./gcs_workspace --admin-token "$GITLAB_TOKEN" \
   --gitlab-url 'https://gitlab.example.com'
+unset GITLAB_TOKEN
 ```
 
-说明：
+首次启动必须指定 GitLab 根地址。打开 [本机 Web 界面](http://127.0.0.1:8765/)，每位用户用自己的 GitLab PAT 登录。相同的 `--workdir` 绑定同一 GitLab 实例及初始管理员账号；更换令牌时仍要用原账号。旧版从 macOS Keychain 迁移后，旧 Web 会话会失效，重新登录即可。
 
-- `--workdir` 必填，用于保存 SQLite 数据库与导出文件
-- `--workdir` 现在也会保存 `serve` 登录后的 GitLab PAT，必须放在受限目录，不应共享、打包进产物或提交到仓库
-- 首次启动建议显式传 `--gitlab-url`
-- 同一个 `workdir` 会锁定管理员身份，后续不能换成其他管理员账号启动
-- Web 登录同样需要用户自己的 GitLab PAT；如果没有，可按登录页指引去 GitLab 创建
-- 如果从旧版 macOS Keychain 方案升级到当前版本，历史 Web 会话会统一失效，用户需要重新登录一次
-- 打包后仍然只有一个可执行文件：`dist/gcs`
+</details>
 
-### 1) 搜索所有项目（默认分支）
+<details>
+<summary>用 Docker Compose 常驻运行</summary>
+
+在仓库目录执行 `cp .env.example .env`，在本地 `.env` 中填写：
+
+- `GCS_IMAGE`：可拉取的镜像，例如 `ghcr.io/nukewarrior/gitlab-code-search-py:latest`。
+- `GCS_GITLAB_URL`：GitLab 根地址，首次启动必填。
+- `GCS_ADMIN_TOKEN`：本应用初始管理员的 PAT。
+- `GCS_WORKDIR_HOST`：宿主机上的私有持久化目录，映射到容器内 `/data`。
+
+执行 `docker compose up -d`，再用 `docker compose logs -f gcs-serve` 查看启动日志。镜像的[发布流程](.github/workflows/release.yml)只构建 `linux/amd64`；Apple Silicon 使用 Docker 时走 amd64 模拟，有原生 CLI 需求请直接下载 Mac 版本。默认 Compose 会把 8765 发布到宿主机的网络接口，请先限制网络访问，不要直接暴露公网。
+
+</details>
+
+**权限与数据：** PAT 会随 API 请求发往你指定的 GitLab，搜索不会修改 GitLab 内容。CLI 示例在运行时读入 PAT，不要把真实值写进命令历史、截图或仓库；在共享机器上，进程参数仍可能被有权限的其他进程看到。`serve` 会在工作目录中保存登录 PAT、SQLite 数据和导出文件，限制该目录及 `.env` 的访问权限，不要分享或提交。令牌泄露后请在 GitLab 撤销或轮换。
+
+## 从源码安装
+
+<details>
+<summary>Python 3.9+、本地打包和发布</summary>
+
+在仓库根目录运行。以后把快速开始示例中的可执行文件路径换成对应的 `gcs` 路径即可。
 
 ```bash
-.venv/bin/gcs search \
-  -u 'https://gitlab.example.com' \
-  -t 'your_token' \
-  -w 'businessSearch'
+# macOS / Linux
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/gcs --version
 ```
 
-默认不带 `-b` 时，按项目主分支检索（例如 main/master）。
-
-### 2) 搜索单个项目
-
-```bash
-.venv/bin/gcs search \
-  -u 'https://gitlab.example.com/group/subgroup/project' \
-  -t 'your_token' \
-  -w 'businessSearch'
+```powershell
+# Windows
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\gcs.exe --version
 ```
 
-### 3) 指定分支
+在 Mac 上本地打包：先在上述虚拟环境中执行 `.venv/bin/python -m pip install pyinstaller`，再运行 `./scripts/build_macos.sh`，产物是 `dist/gcs`。项目维护者推送 `v*` 标签会触发[发布工作流](.github/workflows/release.yml)：运行测试、构建并检查各平台可执行文件，再发布 GitHub Release 和 GHCR 镜像。
 
-```bash
-.venv/bin/gcs search \
-  -u 'https://gitlab.example.com/group/subgroup/project' \
-  -t 'your_token' \
-  -w 'businessSearch' \
-  -b 'main'
-```
+</details>
 
-### 4) 搜索全部分支
-
-```bash
-.venv/bin/gcs search \
-  -u 'https://gitlab.example.com/group/subgroup/project' \
-  -t 'your_token' \
-  -w 'businessSearch' \
-  --all-branches
-```
-
-### 5) 提速（并发 worker）
-
-默认并发（等价于 `--workers 8`）：
-
-```bash
-.venv/bin/gcs search \
-  -u 'https://gitlab.example.com/group/subgroup/project' \
-  -t 'your_token' \
-  -w 'businessSearch' \
-  --all-branches
-```
-
-默认会显示并发任务进度条（包含完成比例、速度、ETA）。
-
-指定并发：
-
-```bash
-.venv/bin/gcs search \
-  -u 'https://gitlab.example.com/group/subgroup/project' \
-  -t 'your_token' \
-  -w 'businessSearch' \
-  --all-branches \
-  --workers 16
-```
-
-关闭进度条：
-
-```bash
-.venv/bin/gcs search \
-  -u 'https://gitlab.example.com/group/subgroup/project' \
-  -t 'your_token' \
-  -w 'businessSearch' \
-  --all-branches \
-  --no-progress
-```
-
-### 6) 多关键字
-
-```bash
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'a,b,c'
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'a,b' -w 'c'
-```
-
-### 7) 搜索 Commit Message
-
-默认只搜索代码内容。可以通过 `--target commit` 搜索 Git commit message；也可以同时搜索代码内容和 commit message：
-
-```bash
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'businessSearch' --target commit
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'businessSearch' --target code,commit
-```
-
-Commit Message 搜索会遵守默认分支、指定分支、全部分支这些分支范围。大仓库或 `--all-branches` 场景可能更慢，因为工具需要按分支拉取提交历史并在本地过滤 message。
-
-### 8) 多格式导出
-
-默认（不传 `--format`，仅导出 xlsx）：
-
-```bash
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'businessSearch'
-```
-
-仅导出 JSON：
-
-```bash
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'businessSearch' --format json
-```
-
-导出 CSV + JSON：
-
-```bash
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'businessSearch' --format csv --format json
-```
-
-一次导出 XLSX + CSV + JSON：
-
-```bash
-.venv/bin/gcs search -u 'https://gitlab.example.com' -t 'your_token' -w 'businessSearch' --format xlsx,csv,json
-```
-
-## 输出说明
-
-- 执行完成后会在当前目录生成导出文件（默认 xlsx，可按 `--format` 输出 csv/json）
-- 同一次检索使用统一时间戳文件名：
-  - `YYYY_MM_DD_HH_MM.xlsx`
-  - `YYYY_MM_DD_HH_MM.csv`
-  - `YYYY_MM_DD_HH_MM.json`
-- 表头/字段顺序保持一致：关键字、分支、项目信息、文件名、代码链接、命中内容
-- 纯代码搜索保持旧表头；如果结果中包含 commit message 命中，会额外导出结果类型和 commit 元数据字段
-
-![搜索结果截图](assets/search_ouput.png)
-
-## 打包 macOS 可执行文件
-
-安装打包工具（在 `.venv` 内）：
-
-```bash
-.venv/bin/python -m pip install pyinstaller
-```
-
-构建：
-
-```bash
-./scripts/build_macos.sh
-```
-
-产物：
-
-```bash
-dist/gcs
-```
-
-## Docker Compose 直接运行发布镜像
-
-默认推荐直接使用 GitHub Action 发布到 GHCR 的镜像，不需要先下载二进制。
-
-1. 准备环境变量：
-
-```bash
-cp .env.example .env
-# 把 GCS_IMAGE 改成仓库实际发布出来的 GHCR 镜像地址
-```
-
-2. 启动 `serve`：
-
-```bash
-docker compose up -d
-```
-
-3. 查看日志：
-
-```bash
-docker compose logs -f gcs-serve
-```
-
-说明：
-
-- `compose.yaml` 默认直接拉取 GHCR 镜像，别人只需要填 `.env` 就可以启动
-- `GCS_WORKDIR_HOST` 会映射到容器内 `/data`，其中包含 SQLite、导出文件和 `serve` 持久化 PAT，应放在私有目录
-- 当前 GitHub Action 发布的是 `linux/amd64` 镜像；在 Apple Silicon 上可以继续用 Docker Desktop 模拟运行
-
-## GitHub Actions 自动发布
-
-仓库已配置工作流：
-
-- 文件：`.github/workflows/release.yml`
-- 触发条件：推送 `v*` 格式的 tag（例如 `v0.1.0`）
-- 自动构建平台：
-  - macOS Intel（x86_64）
-  - macOS Apple Silicon（arm64）
-  - Linux x86_64
-  - Windows x86_64
-- 自动构建并推送 Docker 镜像到 GitHub Container Registry（GHCR）
-- 自动创建 GitHub Release 并上传二进制附件
-
-触发示例：
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-## 安全建议
-
-- 不要把真实 token 写入代码或提交到 Git 仓库
-- 建议通过环境变量传 token，或运行时手动传入
-- `serve --workdir` 会持久化保存 PAT，应放在当前机器的私有目录并限制访问权限
-- 若 token 曾暴露，请立即在 GitLab 端执行 rotate/revoke
-
-## 致谢
-
-本项目是对 [`eryajf/gitlabCodeSearch`](https://github.com/eryajf/gitlabCodeSearch) 的 Python 改写版本并添加了全部分支搜索功能。
+[MIT 许可证](LICENSE) · 本项目基于 [eryajf/gitlabCodeSearch](https://github.com/eryajf/gitlabCodeSearch) 改写为 Python，并扩展了跨分支搜索。
